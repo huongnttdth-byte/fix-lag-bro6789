@@ -18,6 +18,31 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v7
 
+      - name: Extract Android Project
+        shell: bash
+        run: |
+          if [ -f "CyberGameSpace_Android_Project.zip" ]; then
+            unzip -o CyberGameSpace_Android_Project.zip -d extracted
+          fi
+          find . -name settings.gradle.kts
+
+      - name: Find Android Project
+        id: project
+        shell: bash
+        run: |
+          SETTINGS=$(find . -name settings.gradle.kts -type f -print -quit)
+
+          if [ -z "$SETTINGS" ]; then
+            echo "::error::Android project not found"
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$SETTINGS")
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Project found: $PROJECT_DIR"
+          ls -la "$PROJECT_DIR"
+          test -f "$PROJECT_DIR/app/build.gradle.kts"
+
       - name: Setup Java 17
         uses: actions/setup-java@v6
         with:
@@ -29,10 +54,7 @@ jobs:
 
       - name: Install Android SDK 35
         run: |
-          sdkmanager --version
-          sdkmanager "platform-tools"
-          sdkmanager "platforms;android-35"
-          sdkmanager "build-tools;35.0.0"
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v6
@@ -40,47 +62,22 @@ jobs:
           gradle-version: '8.9'
           cache-disabled: true
 
-      - name: Find Android Project
-        id: project
-        shell: bash
-        run: |
-          if [ -f "settings.gradle.kts" ]; then
-            PROJECT_DIR="."
-          elif [ -f "CyberGameSpace/settings.gradle.kts" ]; then
-            PROJECT_DIR="CyberGameSpace"
-          else
-            SETTINGS=$(find . -name settings.gradle.kts -print -quit)
-            if [ -z "$SETTINGS" ]; then
-              echo "::error::Cannot find Android project"
-              ls -la
-              exit 1
-            fi
-            PROJECT_DIR=$(dirname "$SETTINGS")
-          fi
-          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "Project directory: $PROJECT_DIR"
-          ls -la "$PROJECT_DIR"
-          test -f "$PROJECT_DIR/app/build.gradle.kts"
-
-      - name: Configure Android SDK Path
+      - name: Configure Android SDK
         working-directory: ${{ steps.project.outputs.dir }}
         run: |
           printf 'sdk.dir=%s\n' "${ANDROID_HOME:-$ANDROID_SDK_ROOT}" > local.properties
-          cat local.properties
           java -version
           gradle --version
 
-      - name: Compile Android APK
+      - name: Build APK
         working-directory: ${{ steps.project.outputs.dir }}
         shell: bash
         run: |
           set -o pipefail
           gradle :app:assembleDebug \
             --no-daemon \
-            --no-build-cache \
             --stacktrace \
             --console=plain \
-            -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
             2>&1 | tee "$GITHUB_WORKSPACE/build-log.txt"
 
       - name: Upload APK
